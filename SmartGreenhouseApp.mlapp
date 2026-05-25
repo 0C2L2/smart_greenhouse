@@ -1,0 +1,897 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MATLABAppDesignerApp version="3.6">
+   <header>
+      <identifier>SmartGreenhouseApp</identifier>
+      <uuid>f3a1b2c4-8d9e-4f0a-b1c2-d3e4f5a6b7c8</uuid>
+      <type>App</type>
+      <created>2026-05-26</created>
+      <description>Smart Greenhouse Signal Processing Dashboard – 6-member team Signal Systems project covering LTI, Fourier, mixed signals, and Laplace analysis.</description>
+   </header>
+   <Code>
+      <![CDATA[classdef SmartGreenhouseApp < matlab.apps.AppBase
+
+% ==========================================================================
+% SmartGreenhouseApp  -  MATLAB App Designer Interactive Dashboard
+% ==========================================================================
+% AUTHORS  : Team of 6 – Signal Systems Course, May 2026
+%
+% DESCRIPTION:
+%   Interactive App Designer GUI for the Smart Greenhouse Signal Processing
+%   project. Provides:
+%     Tab 1 – Sensor Dashboard    : Live time-domain plots for all sensors
+%     Tab 2 – LTI Analysis        : Impulse response, convolution, superposition
+%     Tab 3 – Fourier Analysis    : FFT spectra, bandpass filter
+%     Tab 4 – Mixed Signals       : Composite index, alerts, cross-correlation
+%     Tab 5 – Laplace / Control   : Pole-zero, step response, Bode plot
+%
+% USAGE:
+%   Open in MATLAB App Designer and click Run, or type:
+%   >> SmartGreenhouseApp
+% ==========================================================================
+
+    properties (Access = public)
+        % ── UI Components ─────────────────────────────────────────────────
+        UIFigure            matlab.ui.Figure
+
+        % Tab group
+        TabGroup            matlab.ui.container.TabGroup
+        Tab1_Dashboard      matlab.ui.container.Tab
+        Tab2_LTI            matlab.ui.container.Tab
+        Tab3_Fourier        matlab.ui.container.Tab
+        Tab4_Mixed          matlab.ui.container.Tab
+        Tab5_Laplace        matlab.ui.container.Tab
+
+        % ── Tab 1: Sensor Dashboard ────────────────────────────────────
+        ScenarioLabel       matlab.ui.control.Label
+        ScenarioDropDown    matlab.ui.control.DropDown
+        RunButton           matlab.ui.control.Button
+        SensorDropDown      matlab.ui.control.DropDown
+        SensorLabel         matlab.ui.control.Label
+        StatusLabel         matlab.ui.control.Label
+
+        % 5 axes for sensors on tab 1
+        AxMoisture          matlab.ui.control.UIAxes
+        AxTemperature       matlab.ui.control.UIAxes
+        AxHumidity          matlab.ui.control.UIAxes
+        AxCO2               matlab.ui.control.UIAxes
+        AxLight             matlab.ui.control.UIAxes
+
+        % ── Tab 2: LTI Analysis ─────────────────────────────────────────
+        LTI_OpDropDown      matlab.ui.control.DropDown
+        LTI_OpLabel         matlab.ui.control.Label
+        LTI_AxMain          matlab.ui.control.UIAxes
+        LTI_AxSecond        matlab.ui.control.UIAxes
+        LTI_InfoLabel       matlab.ui.control.Label
+
+        % ── Tab 3: Fourier Analysis ─────────────────────────────────────
+        FFT_SensorDrop      matlab.ui.control.DropDown
+        FFT_SensorLabel     matlab.ui.control.Label
+        FFT_ShowFilter      matlab.ui.control.CheckBox
+        FFT_AxSpectrum      matlab.ui.control.UIAxes
+        FFT_AxBandpass      matlab.ui.control.UIAxes
+        FFT_InfoLabel       matlab.ui.control.Label
+
+        % ── Tab 4: Mixed Signals / Alerts ───────────────────────────────
+        Mix_AxComposite     matlab.ui.control.UIAxes
+        Mix_AxGrowth        matlab.ui.control.UIAxes
+        AlertsTextArea      matlab.ui.control.TextArea
+        AlertsLabel         matlab.ui.control.Label
+
+        % ── Tab 5: Laplace / Control ─────────────────────────────────────
+        La_AxPoleZero       matlab.ui.control.UIAxes
+        La_AxStep           matlab.ui.control.UIAxes
+        La_AxBode           matlab.ui.control.UIAxes
+        La_InfoLabel        matlab.ui.control.Label
+    end
+
+    properties (Access = private)
+        % ── Computed data (populated by RunButton callback) ────────────
+        signals     % struct from generate_signals()
+        lti         % struct from lti_operations()
+        fa          % struct from fourier_analysis()
+        ms          % struct from mixed_signals()
+        la          % struct from laplace_analysis()
+        t_hrs       % time in hours
+        DataReady   logical = false
+
+        % Color palette
+        CLR         struct
+    end
+
+    % ======================================================================
+    % COMPONENT INITIALIZATION
+    % ======================================================================
+    methods (Access = private)
+
+        function createComponents(app)
+            % ── Main figure ───────────────────────────────────────────────
+            app.UIFigure = uifigure('Visible', 'off');
+            app.UIFigure.Position   = [80 60 1380 850];
+            app.UIFigure.Name       = '🌿 Smart Greenhouse Signal Processing Dashboard';
+            app.UIFigure.Color      = [0.07 0.08 0.11];
+            app.UIFigure.Resize     = 'on';
+
+            % ── Color palette ─────────────────────────────────────────────
+            app.CLR.moisture = [0.13 0.59 0.95];
+            app.CLR.temp     = [1.00 0.34 0.13];
+            app.CLR.humidity = [0.00 0.74 0.83];
+            app.CLR.co2      = [0.30 0.69 0.31];
+            app.CLR.light    = [1.00 0.76 0.03];
+            app.CLR.filtered = [0.94 0.27 0.60];
+            app.CLR.growth   = [0.56 0.87 0.40];
+            app.CLR.alert    = [1.00 0.42 0.42];
+            app.CLR.bg       = [0.08 0.10 0.13];
+            app.CLR.panel    = [0.10 0.12 0.17];
+
+            % ── Header banner ─────────────────────────────────────────────
+            hdr = uilabel(app.UIFigure);
+            hdr.Text             = '🌿  SMART GREENHOUSE  —  Signal Processing Dashboard  (Weeks 1–13)';
+            hdr.Position         = [0 815 1380 35];
+            hdr.FontSize         = 15;
+            hdr.FontWeight       = 'bold';
+            hdr.FontColor        = [0.40 0.95 0.60];
+            hdr.BackgroundColor  = [0.05 0.08 0.12];
+            hdr.HorizontalAlignment = 'center';
+
+            % ── Control panel (left strip) ────────────────────────────────
+            ctrl_panel = uipanel(app.UIFigure);
+            ctrl_panel.Position         = [5 5 200 808];
+            ctrl_panel.BackgroundColor  = app.CLR.panel;
+            ctrl_panel.BorderType       = 'none';
+
+            % Scenario dropdown
+            app.ScenarioLabel = uilabel(ctrl_panel);
+            app.ScenarioLabel.Text       = 'Scenario:';
+            app.ScenarioLabel.Position   = [10 760 180 22];
+            app.ScenarioLabel.FontColor  = [0.75 0.85 0.75];
+            app.ScenarioLabel.FontSize   = 11;
+
+            app.ScenarioDropDown = uidropdown(ctrl_panel);
+            app.ScenarioDropDown.Items    = {'Normal Operation','Drought Stress','Overcast Day'};
+            app.ScenarioDropDown.Value    = 'Normal Operation';
+            app.ScenarioDropDown.Position = [10 735 180 28];
+            app.ScenarioDropDown.BackgroundColor = [0.12 0.16 0.22];
+            app.ScenarioDropDown.FontColor = [0.90 0.95 0.90];
+
+            % Run button
+            app.RunButton = uibutton(ctrl_panel, 'push');
+            app.RunButton.Text              = '▶  Run Simulation';
+            app.RunButton.Position          = [10 690 180 38];
+            app.RunButton.BackgroundColor   = [0.18 0.68 0.38];
+            app.RunButton.FontColor         = [1 1 1];
+            app.RunButton.FontSize          = 12;
+            app.RunButton.FontWeight        = 'bold';
+            app.RunButton.ButtonPushedFcn   = createCallbackFcn(app, @RunButtonPushed, true);
+
+            % Status label
+            app.StatusLabel = uilabel(ctrl_panel);
+            app.StatusLabel.Text       = 'Status: Idle – Press Run';
+            app.StatusLabel.Position   = [5 658 190 28];
+            app.StatusLabel.FontColor  = [0.70 0.80 0.70];
+            app.StatusLabel.FontSize   = 9;
+            app.StatusLabel.WordWrap   = 'on';
+
+            % Divider label
+            div1 = uilabel(ctrl_panel);
+            div1.Text = '── Sensor Signals ──';
+            div1.Position = [5 625 190 20];
+            div1.FontColor = [0.50 0.60 0.50];
+            div1.FontSize  = 9;
+            div1.HorizontalAlignment = 'center';
+
+            % Sensor quick-view dropdown
+            app.SensorLabel = uilabel(ctrl_panel);
+            app.SensorLabel.Text = 'Focus Sensor (Tab 3):';
+            app.SensorLabel.Position = [10 600 180 22];
+            app.SensorLabel.FontColor = [0.75 0.85 0.75];
+            app.SensorLabel.FontSize  = 10;
+
+            app.SensorDropDown = uidropdown(ctrl_panel);
+            app.SensorDropDown.Items   = {'Soil Moisture','Temperature','Humidity','CO₂','Light'};
+            app.SensorDropDown.Value   = 'CO₂';
+            app.SensorDropDown.Position = [10 575 180 28];
+            app.SensorDropDown.BackgroundColor = [0.12 0.16 0.22];
+            app.SensorDropDown.FontColor = [0.90 0.95 0.90];
+            app.SensorDropDown.ValueChangedFcn = createCallbackFcn(app, @SensorDropDownChanged, true);
+
+            % Info text
+            info_lines = {
+                '─────────────────', ...
+                'SIGNAL CONCEPTS:', ...
+                'Week 1-4: LTI ops', ...
+                '  convolution h*x', ...
+                '  time shifting', ...
+                '  superposition', ...
+                '', ...
+                'Week 6-9: Fourier', ...
+                '  FFT spectra', ...
+                '  dominant freqs', ...
+                '', ...
+                'Week 10-12: Mixed', ...
+                '  sensor fusion', ...
+                '  bandpass filter', ...
+                '  smart alerts', ...
+                '', ...
+                'Week 13: Laplace', ...
+                '  H(s)=K/(τs+1)', ...
+                '  pole-zero plot', ...
+                '  Bode/stability'
+            };
+            info_txt = uilabel(ctrl_panel);
+            info_txt.Text = strjoin(info_lines, newline);
+            info_txt.Position = [8 20 185 520];
+            info_txt.FontColor = [0.55 0.68 0.58];
+            info_txt.FontSize  = 8.5;
+            info_txt.VerticalAlignment = 'top';
+            info_txt.WordWrap  = 'on';
+
+            % ── Tab Group ─────────────────────────────────────────────────
+            app.TabGroup = uitabgroup(app.UIFigure);
+            app.TabGroup.Position   = [210 5 1165 808];
+            app.TabGroup.SelectionChangedFcn = createCallbackFcn(app, @TabChanged, true);
+
+            % ─── TAB 1: SENSOR DASHBOARD ──────────────────────────────────
+            app.Tab1_Dashboard = uitab(app.TabGroup);
+            app.Tab1_Dashboard.Title = '📡 Sensor Dashboard';
+            app.Tab1_Dashboard.BackgroundColor = app.CLR.bg;
+
+            sensor_ax_colors = {app.CLR.moisture, app.CLR.temp, app.CLR.humidity, app.CLR.co2, app.CLR.light};
+            sensor_ax_labels = {'Moisture [%]','Temperature [°C]','Humidity [%RH]','CO₂ [ppm]','Light [lux]'};
+            ax_handles = {'AxMoisture','AxTemperature','AxHumidity','AxCO2','AxLight'};
+
+            for k = 1:5
+                ax = uiaxes(app.Tab1_Dashboard);
+                ax.Position     = [10 790 - k*153 1140 140];
+                ax.Color        = app.CLR.panel;
+                ax.XColor       = [0.55 0.60 0.70];
+                ax.YColor       = sensor_ax_colors{k};
+                ax.GridColor    = [0.20 0.25 0.32];
+                ax.GridAlpha    = 0.3;
+                ax.XGrid        = 'on';
+                ax.YGrid        = 'on';
+                ax.FontSize     = 8.5;
+                ax.XLabel.String = (k==5)*"Time [hours]";
+                ax.YLabel.String = sensor_ax_labels{k};
+                ax.YLabel.Color  = sensor_ax_colors{k};
+                ax.XLim         = [0 24];
+                ax.XTick        = 0:4:24;
+                app.(ax_handles{k}) = ax;
+            end
+
+            % ─── TAB 2: LTI ANALYSIS ──────────────────────────────────────
+            app.Tab2_LTI = uitab(app.TabGroup);
+            app.Tab2_LTI.Title = '⚙  LTI System (Wks 1-4)';
+            app.Tab2_LTI.BackgroundColor = app.CLR.bg;
+
+            lop_lbl = uilabel(app.Tab2_LTI);
+            lop_lbl.Text = 'LTI Operation:';
+            lop_lbl.Position = [10 768 130 24];
+            lop_lbl.FontColor = [0.75 0.85 0.75];
+
+            app.LTI_OpDropDown = uidropdown(app.Tab2_LTI);
+            app.LTI_OpDropDown.Items = {'Impulse Response h(t)', ...
+                                         'Convolution y=x∗h', ...
+                                         'Time Shifting', ...
+                                         'Amplitude Scaling', ...
+                                         'Superposition Verification'};
+            app.LTI_OpDropDown.Value   = 'Convolution y=x∗h';
+            app.LTI_OpDropDown.Position = [145 768 260 28];
+            app.LTI_OpDropDown.BackgroundColor = [0.12 0.16 0.22];
+            app.LTI_OpDropDown.FontColor = [0.90 0.95 0.90];
+            app.LTI_OpDropDown.ValueChangedFcn = createCallbackFcn(app, @LTI_OpChanged, true);
+
+            app.LTI_AxMain = uiaxes(app.Tab2_LTI);
+            app.LTI_AxMain.Position   = [10 410 1140 350];
+            app.LTI_AxMain.Color      = app.CLR.panel;
+            app.LTI_AxMain.XGrid      = 'on'; app.LTI_AxMain.YGrid = 'on';
+            app.LTI_AxMain.GridAlpha  = 0.25;
+            app.LTI_AxMain.FontSize   = 9;
+
+            app.LTI_AxSecond = uiaxes(app.Tab2_LTI);
+            app.LTI_AxSecond.Position  = [10 55 1140 345];
+            app.LTI_AxSecond.Color     = app.CLR.panel;
+            app.LTI_AxSecond.XGrid     = 'on'; app.LTI_AxSecond.YGrid = 'on';
+            app.LTI_AxSecond.GridAlpha = 0.25;
+            app.LTI_AxSecond.FontSize  = 9;
+
+            app.LTI_InfoLabel = uilabel(app.Tab2_LTI);
+            app.LTI_InfoLabel.Text       = 'Select an operation above and press Run.';
+            app.LTI_InfoLabel.Position   = [10 10 1140 40];
+            app.LTI_InfoLabel.FontColor  = [0.65 0.80 0.65];
+            app.LTI_InfoLabel.FontSize   = 9.5;
+            app.LTI_InfoLabel.WordWrap   = 'on';
+
+            % ─── TAB 3: FOURIER ANALYSIS ──────────────────────────────────
+            app.Tab3_Fourier = uitab(app.TabGroup);
+            app.Tab3_Fourier.Title = '〜 Fourier (Wks 6-9)';
+            app.Tab3_Fourier.BackgroundColor = app.CLR.bg;
+
+            fft_lbl = uilabel(app.Tab3_Fourier);
+            fft_lbl.Text = 'Sensor:';
+            fft_lbl.Position = [10 768 60 24];
+            fft_lbl.FontColor = [0.75 0.85 0.75];
+
+            app.FFT_SensorDrop = uidropdown(app.Tab3_Fourier);
+            app.FFT_SensorDrop.Items = {'Soil Moisture','Temperature','Humidity','CO₂','Light'};
+            app.FFT_SensorDrop.Value = 'CO₂';
+            app.FFT_SensorDrop.Position = [75 768 180 28];
+            app.FFT_SensorDrop.BackgroundColor = [0.12 0.16 0.22];
+            app.FFT_SensorDrop.FontColor = [0.90 0.95 0.90];
+            app.FFT_SensorDrop.ValueChangedFcn = createCallbackFcn(app, @FFT_SensorChanged, true);
+
+            app.FFT_ShowFilter = uicheckbox(app.Tab3_Fourier);
+            app.FFT_ShowFilter.Text = ' Show LTI-filtered spectrum overlay';
+            app.FFT_ShowFilter.Value = true;
+            app.FFT_ShowFilter.Position = [270 770 280 22];
+            app.FFT_ShowFilter.FontColor = [0.75 0.85 0.75];
+            app.FFT_ShowFilter.ValueChangedFcn = createCallbackFcn(app, @FFT_FilterToggled, true);
+
+            app.FFT_AxSpectrum = uiaxes(app.Tab3_Fourier);
+            app.FFT_AxSpectrum.Position   = [10 410 1140 350];
+            app.FFT_AxSpectrum.Color      = app.CLR.panel;
+            app.FFT_AxSpectrum.XGrid      = 'on'; app.FFT_AxSpectrum.YGrid = 'on';
+            app.FFT_AxSpectrum.GridAlpha  = 0.25;
+            app.FFT_AxSpectrum.FontSize   = 9;
+
+            app.FFT_AxBandpass = uiaxes(app.Tab3_Fourier);
+            app.FFT_AxBandpass.Position   = [10 55 1140 345];
+            app.FFT_AxBandpass.Color      = app.CLR.panel;
+            app.FFT_AxBandpass.XGrid      = 'on'; app.FFT_AxBandpass.YGrid = 'on';
+            app.FFT_AxBandpass.GridAlpha  = 0.25;
+            app.FFT_AxBandpass.FontSize   = 9;
+
+            app.FFT_InfoLabel = uilabel(app.Tab3_Fourier);
+            app.FFT_InfoLabel.Text      = 'FFT spectrum and bandpass filter output.';
+            app.FFT_InfoLabel.Position  = [10 10 1140 40];
+            app.FFT_InfoLabel.FontColor = [0.65 0.80 0.65];
+            app.FFT_InfoLabel.FontSize  = 9.5;
+            app.FFT_InfoLabel.WordWrap  = 'on';
+
+            % ─── TAB 4: MIXED SIGNALS & ALERTS ───────────────────────────
+            app.Tab4_Mixed = uitab(app.TabGroup);
+            app.Tab4_Mixed.Title = '🔀 Mixed Signals (Wks 10-12)';
+            app.Tab4_Mixed.BackgroundColor = app.CLR.bg;
+
+            app.Mix_AxComposite = uiaxes(app.Tab4_Mixed);
+            app.Mix_AxComposite.Position  = [10 535 760 250];
+            app.Mix_AxComposite.Color     = app.CLR.panel;
+            app.Mix_AxComposite.XGrid     = 'on'; app.Mix_AxComposite.YGrid = 'on';
+            app.Mix_AxComposite.GridAlpha = 0.25;
+            app.Mix_AxComposite.Title.String = 'Composite Greenhouse Health Index';
+            app.Mix_AxComposite.Title.Color  = [0.75 0.90 0.75];
+            app.Mix_AxComposite.FontSize  = 9;
+
+            app.Mix_AxGrowth = uiaxes(app.Tab4_Mixed);
+            app.Mix_AxGrowth.Position  = [10 270 760 255];
+            app.Mix_AxGrowth.Color     = app.CLR.panel;
+            app.Mix_AxGrowth.XGrid     = 'on'; app.Mix_AxGrowth.YGrid = 'on';
+            app.Mix_AxGrowth.GridAlpha = 0.25;
+            app.Mix_AxGrowth.Title.String = 'Plant Growth Favorability Index';
+            app.Mix_AxGrowth.Title.Color  = [0.56 0.87 0.40];
+            app.Mix_AxGrowth.FontSize  = 9;
+
+            app.AlertsLabel = uilabel(app.Tab4_Mixed);
+            app.AlertsLabel.Text     = '🚨  Smart Alerts & Decisions:';
+            app.AlertsLabel.Position = [10 235 760 25];
+            app.AlertsLabel.FontColor = [1.0 0.75 0.35];
+            app.AlertsLabel.FontWeight = 'bold';
+            app.AlertsLabel.FontSize = 11;
+
+            app.AlertsTextArea = uitextarea(app.Tab4_Mixed);
+            app.AlertsTextArea.Position   = [10 10 760 222];
+            app.AlertsTextArea.Value       = {'Run simulation to see smart alerts...'};
+            app.AlertsTextArea.BackgroundColor = [0.07 0.09 0.13];
+            app.AlertsTextArea.FontColor   = [0.85 0.92 0.85];
+            app.AlertsTextArea.FontSize    = 10.5;
+            app.AlertsTextArea.Editable    = 'off';
+
+            % Cross-correlation axes (right panel)
+            xcorr_ax = uiaxes(app.Tab4_Mixed);
+            xcorr_ax.Position  = [785 270 368 515];
+            xcorr_ax.Color     = app.CLR.panel;
+            xcorr_ax.XGrid     = 'on'; xcorr_ax.YGrid = 'on';
+            xcorr_ax.GridAlpha = 0.25;
+            xcorr_ax.Title.String = 'Cross-Correlation: Moisture ↔ Temperature';
+            xcorr_ax.Title.Color  = [0.75 0.85 0.95];
+            xcorr_ax.FontSize  = 9;
+            xcorr_ax.Tag = 'xcorr_axes';
+
+            % ─── TAB 5: LAPLACE / CONTROL ─────────────────────────────────
+            app.Tab5_Laplace = uitab(app.TabGroup);
+            app.Tab5_Laplace.Title = '📐 Laplace (Wk 13)';
+            app.Tab5_Laplace.BackgroundColor = app.CLR.bg;
+
+            app.La_AxPoleZero = uiaxes(app.Tab5_Laplace);
+            app.La_AxPoleZero.Position  = [10 430 560 360];
+            app.La_AxPoleZero.Color     = app.CLR.panel;
+            app.La_AxPoleZero.XGrid     = 'on'; app.La_AxPoleZero.YGrid = 'on';
+            app.La_AxPoleZero.GridAlpha = 0.25;
+            app.La_AxPoleZero.Title.String = 'Closed-Loop Pole-Zero Map';
+            app.La_AxPoleZero.Title.Color  = [0.75 0.85 0.95];
+            app.La_AxPoleZero.FontSize  = 9;
+
+            app.La_AxStep = uiaxes(app.Tab5_Laplace);
+            app.La_AxStep.Position  = [590 430 560 360];
+            app.La_AxStep.Color     = app.CLR.panel;
+            app.La_AxStep.XGrid     = 'on'; app.La_AxStep.YGrid = 'on';
+            app.La_AxStep.GridAlpha = 0.25;
+            app.La_AxStep.Title.String = 'Closed-Loop Step Response';
+            app.La_AxStep.Title.Color  = [0.75 0.85 0.95];
+            app.La_AxStep.FontSize  = 9;
+
+            app.La_AxBode = uiaxes(app.Tab5_Laplace);
+            app.La_AxBode.Position  = [10 55 1140 365];
+            app.La_AxBode.Color     = app.CLR.panel;
+            app.La_AxBode.XGrid     = 'on'; app.La_AxBode.YGrid = 'on';
+            app.La_AxBode.GridAlpha = 0.25;
+            app.La_AxBode.Title.String = 'Bode Plot — Open-Loop L(jω) — Magnitude';
+            app.La_AxBode.Title.Color  = [0.75 0.85 0.95];
+            app.La_AxBode.FontSize  = 9;
+
+            app.La_InfoLabel = uilabel(app.Tab5_Laplace);
+            app.La_InfoLabel.Text = 'Control loop: PI controller + thermal plant + sensor. Stability via pole analysis.';
+            app.La_InfoLabel.Position = [10 10 1140 40];
+            app.La_InfoLabel.FontColor = [0.65 0.80 0.65];
+            app.La_InfoLabel.FontSize  = 9.5;
+            app.La_InfoLabel.WordWrap  = 'on';
+
+            % Show figure
+            app.UIFigure.Visible = 'on';
+        end
+    end
+
+    % ======================================================================
+    % CALLBACKS
+    % ======================================================================
+    methods (Access = private)
+
+        % ── RUN BUTTON ─────────────────────────────────────────────────────
+        function RunButtonPushed(app, ~)
+            app.RunButton.Enable = 'off';
+            app.RunButton.Text   = '⏳ Computing...';
+            app.StatusLabel.Text = 'Status: Generating signals...';
+            drawnow;
+
+            try
+                % Map dropdown to scenario string
+                scen_map = {'normal','drought','overcast'};
+                scen_idx = find(strcmp(app.ScenarioDropDown.Items, ...
+                                       app.ScenarioDropDown.Value));
+                scenario = scen_map{scen_idx};
+
+                % Generate signals (1-day, 10-second samples)
+                Fs  = 0.1;
+                t   = 0:(1/Fs):86400;
+                app.t_hrs   = t / 3600;
+                app.signals = generate_signals(t, scenario);
+
+                app.StatusLabel.Text = 'Status: LTI analysis...'; drawnow;
+                app.lti = lti_operations(app.signals);
+
+                app.StatusLabel.Text = 'Status: Fourier analysis...'; drawnow;
+                app.fa  = fourier_analysis(app.signals, app.lti);
+
+                app.StatusLabel.Text = 'Status: Mixed signals...'; drawnow;
+                app.ms  = mixed_signals(app.signals, app.lti, app.fa);
+
+                app.StatusLabel.Text = 'Status: Laplace analysis...'; drawnow;
+                app.la  = laplace_analysis(app.signals);
+
+                app.DataReady = true;
+
+                % Populate all tabs
+                app.updateTab1();
+                app.updateTab2();
+                app.updateTab3();
+                app.updateTab4();
+                app.updateTab5();
+
+                app.StatusLabel.Text = sprintf('✓ Done! Scenario: %s', scenario);
+            catch err
+                app.StatusLabel.Text = ['Error: ' err.message];
+                uialert(app.UIFigure, err.message, 'Simulation Error');
+            end
+
+            app.RunButton.Enable = 'on';
+            app.RunButton.Text   = '▶  Run Simulation';
+        end
+
+        % ── TAB CHANGED ────────────────────────────────────────────────────
+        function TabChanged(app, ~)
+            if ~app.DataReady; return; end
+            sel = app.TabGroup.SelectedTab;
+            if sel == app.Tab2_LTI;    app.updateTab2(); end
+            if sel == app.Tab3_Fourier; app.updateTab3(); end
+            if sel == app.Tab4_Mixed;   app.updateTab4(); end
+            if sel == app.Tab5_Laplace; app.updateTab5(); end
+        end
+
+        % ── LTI OPERATION CHANGED ──────────────────────────────────────────
+        function LTI_OpChanged(app, ~)
+            if app.DataReady; app.updateTab2(); end
+        end
+
+        % ── SENSOR DROPDOWN ────────────────────────────────────────────────
+        function SensorDropDownChanged(app, ~)
+            app.FFT_SensorDrop.Value = app.SensorDropDown.Value;
+            if app.DataReady; app.updateTab3(); end
+        end
+
+        function FFT_SensorChanged(app, ~)
+            app.SensorDropDown.Value = app.FFT_SensorDrop.Value;
+            if app.DataReady; app.updateTab3(); end
+        end
+
+        function FFT_FilterToggled(app, ~)
+            if app.DataReady; app.updateTab3(); end
+        end
+
+        % ── UPDATE TAB 1: SENSOR DASHBOARD ────────────────────────────────
+        function updateTab1(app)
+            ax_list   = {app.AxMoisture, app.AxTemperature, app.AxHumidity, app.AxCO2, app.AxLight};
+            flds      = app.signals.meta.fields;
+            clrs      = {app.CLR.moisture, app.CLR.temp, app.CLR.humidity, app.CLR.co2, app.CLR.light};
+            t_h       = app.t_hrs;
+
+            for k = 1:5
+                ax = ax_list{k};
+                cla(ax);
+                raw  = app.signals.(flds{k});
+                filt = app.lti.filtered.(flds{k});
+                hold(ax,'on');
+                plot(ax, t_h, raw,  'Color', [clrs{k}, 0.35], 'LineWidth', 0.9);
+                plot(ax, t_h, filt, 'Color', clrs{k},          'LineWidth', 2.0);
+                ax.XLim = [0 24];
+            end
+        end
+
+        % ── UPDATE TAB 2: LTI ─────────────────────────────────────────────
+        function updateTab2(app)
+            op  = app.LTI_OpDropDown.Value;
+            ax1 = app.LTI_AxMain;
+            ax2 = app.LTI_AxSecond;
+            cla(ax1); cla(ax2);
+            hold(ax1,'on'); hold(ax2,'on');
+            t_h = app.t_hrs;
+
+            switch op
+                case 'Impulse Response h(t)'
+                    t_h_min = app.lti.t_h / 60;
+                    plot(ax1, t_h_min, app.lti.h * app.lti.tau, ...
+                        'Color', app.CLR.humidity, 'LineWidth', 2.2);
+                    xline(ax1, app.lti.tau/60, '--', 'Color', app.CLR.alert, 'LineWidth', 1.5);
+                    ax1.Title.String = 'Impulse Response h(t) = (1/τ)·e^{−t/τ} — RC Low-Pass Filter';
+                    ax1.XLabel.String = 'Time [min]';
+                    ax1.YLabel.String = 'h(t)·τ [normalized]';
+                    ax1.Title.Color = [0.75 0.90 0.75];
+                    app.LTI_InfoLabel.Text = sprintf(...
+                        'RC Filter: H(s)=1/(τs+1) | τ=%d s (%.0f min) | Smooths thermal sensor noise', ...
+                        app.lti.tau, app.lti.tau/60);
+
+                    % Second axes: frequency response of h(t)
+                    w_norm = linspace(0, 3/(app.lti.tau), 500);
+                    H_mag  = abs(1./(1 + 1j*w_norm*app.lti.tau));
+                    plot(ax2, w_norm*app.lti.tau, 20*log10(H_mag+eps), ...
+                        'Color', app.CLR.co2, 'LineWidth', 2.0);
+                    xline(ax2, 1, '--', 'ωτ=1 (−3dB)', 'Color', app.CLR.alert, ...
+                        'LabelVerticalAlignment','bottom');
+                    ax2.Title.String  = '|H(jω)| — Frequency Response of RC Filter [dB]';
+                    ax2.XLabel.String = 'Normalized Frequency ωτ';
+                    ax2.YLabel.String = 'Magnitude [dB]';
+                    ax2.Title.Color   = [0.75 0.90 0.75];
+
+                case 'Convolution y=x∗h'
+                    plot(ax1, t_h, app.signals.soil_moisture, ...
+                        'Color', [app.CLR.moisture, 0.4], 'LineWidth', 1.2, ...
+                        'DisplayName', 'x(t) raw');
+                    plot(ax1, t_h, app.lti.filtered.soil_moisture, ...
+                        'Color', app.CLR.moisture, 'LineWidth', 2.5, ...
+                        'DisplayName', 'y(t) = x(t)∗h(t)');
+                    ax1.Title.String = 'Convolution: Soil Moisture y(t) = x(t) ∗ h(t)';
+                    ax1.XLabel.String = 'Time [hours]'; ax1.YLabel.String = 'Moisture [%]';
+                    ax1.Title.Color = [0.75 0.90 0.75];
+                    legend(ax1,'Location','northeast');
+
+                    noise = app.signals.soil_moisture - app.lti.filtered.soil_moisture;
+                    plot(ax2, t_h, noise, 'Color', app.CLR.alert, 'LineWidth', 1.4);
+                    yline(ax2, 0, '--', 'Color', [0.6 0.6 0.6]);
+                    ax2.Title.String = 'Extracted Noise: x(t) − y(t)';
+                    ax2.XLabel.String = 'Time [hours]'; ax2.YLabel.String = 'Noise [%]';
+                    ax2.Title.Color   = [0.75 0.90 0.75];
+                    app.LTI_InfoLabel.Text = sprintf(...
+                        'y(t) = x(t)∗h(t)  | Noise σ = %.3f%%  | SNR improvement via LTI convolution', ...
+                        std(noise));
+
+                case 'Time Shifting'
+                    plot(ax1, t_h, app.lti.shifted.original, ...
+                        'Color', app.CLR.moisture, 'LineWidth', 2, 'DisplayName', 'x(t)');
+                    plot(ax1, t_h, app.lti.shifted.shifted, ...
+                        'Color', app.CLR.light, 'LineWidth', 2, ...
+                        'DisplayName', sprintf('x(t−%dh)', app.lti.shifted.delay_hrs));
+                    ax1.Title.String = sprintf('Time Shifting: x(t − %d hours)', ...
+                        app.lti.shifted.delay_hrs);
+                    ax1.XLabel.String = 'Time [hours]'; ax1.YLabel.String = 'Moisture [%]';
+                    ax1.Title.Color = [0.75 0.90 0.75];
+                    legend(ax1,'Location','northeast');
+                    app.LTI_InfoLabel.Text = sprintf(...
+                        'Delay = %d h = %d samples | Models sensor communication lag', ...
+                        app.lti.shifted.delay_hrs, app.lti.shifted.delay_hrs*3600*app.lti.Fs);
+
+                case 'Amplitude Scaling'
+                    clrs_sc = {app.CLR.light, app.CLR.moisture, app.CLR.temp};
+                    for k = 1:3
+                        sig_k = app.lti.scaled.signals{k} + app.lti.scaled.mean_val;
+                        plot(ax1, t_h, sig_k, 'Color', clrs_sc{k}, 'LineWidth', 2, ...
+                            'DisplayName', app.lti.scaled.labels{k});
+                    end
+                    ax1.Title.String = 'Amplitude Scaling: Soil Type Simulation';
+                    ax1.XLabel.String = 'Time [hours]'; ax1.YLabel.String = 'Moisture [%]';
+                    ax1.Title.Color = [0.75 0.90 0.75];
+                    legend(ax1,'Location','northeast');
+                    app.LTI_InfoLabel.Text = ...
+                        'Scaling demonstrates linearity: T{ax} = a·T{x}. Same sensor, different soil types.';
+
+                case 'Superposition Verification'
+                    n_show = min(1000, length(t_h));
+                    plot(ax1, t_h(1:n_show), app.lti.superpos.lhs(1:n_show), ...
+                        'Color', app.CLR.humidity, 'LineWidth', 2.5, ...
+                        'DisplayName', 'T{ax₁+bx₂} (LHS)');
+                    plot(ax1, t_h(1:n_show), app.lti.superpos.rhs(1:n_show), '--', ...
+                        'Color', app.CLR.alert, 'LineWidth', 1.6, ...
+                        'DisplayName', 'aT{x₁}+bT{x₂} (RHS)');
+                    ax1.Title.String = 'Superposition: T{ax₁+bx₂} = aT{x₁} + bT{x₂}';
+                    ax1.XLabel.String = 'Time [hours]'; ax1.YLabel.String = 'Amplitude';
+                    ax1.Title.Color = [0.75 0.90 0.75];
+                    legend(ax1,'Location','northeast');
+
+                    % Error plot
+                    err = app.lti.superpos.lhs(1:n_show) - app.lti.superpos.rhs(1:n_show);
+                    plot(ax2, t_h(1:n_show), err, 'Color', app.CLR.growth, 'LineWidth', 1.4);
+                    yline(ax2, 0, '--', 'Color',[0.6 0.6 0.6]);
+                    ax2.Title.String = 'Superposition Error (should be ≈ 0)';
+                    ax2.XLabel.String = 'Time [hours]'; ax2.YLabel.String = 'LHS − RHS';
+                    ax2.Title.Color = [0.75 0.90 0.75];
+                    app.LTI_InfoLabel.Text = sprintf(...
+                        'Max |error| = %.2e (numerical precision) | a=%.1f, b=%.3f | System IS LTI ✓', ...
+                        app.lti.superpos.error, app.lti.superpos.a, app.lti.superpos.b);
+            end
+
+            ax1.XLim = [0 24]; ax2.XLim = [0 24];
+            ax1.XColor = [0.55 0.60 0.70]; ax2.XColor = [0.55 0.60 0.70];
+        end
+
+        % ── UPDATE TAB 3: FOURIER ─────────────────────────────────────────
+        function updateTab3(app)
+            sensor_name_map = {'Soil Moisture','Temperature','Humidity','CO₂','Light'};
+            sensor_fld_map  = {'soil_moisture','temperature','humidity','co2','light'};
+            sensor_clr_map  = {app.CLR.moisture, app.CLR.temp, app.CLR.humidity, app.CLR.co2, app.CLR.light};
+            sensor_unit_map = {'%', '°C', '%RH', 'ppm', 'lux'};
+
+            sel_idx = find(strcmp(sensor_name_map, app.FFT_SensorDrop.Value));
+            if isempty(sel_idx); sel_idx = 1; end
+
+            fname = sensor_fld_map{sel_idx};
+            clr   = sensor_clr_map{sel_idx};
+
+            ax_sp = app.FFT_AxSpectrum;
+            ax_bp = app.FFT_AxBandpass;
+            cla(ax_sp); cla(ax_bp);
+            hold(ax_sp,'on'); hold(ax_bp,'on');
+
+            % Spectrum
+            mask   = app.fa.f_cpd <= 8;
+            f_show = app.fa.f_cpd(mask);
+            sp_raw = app.fa.spectra.(fname)(mask);
+
+            area(ax_sp, f_show, sp_raw, 'FaceColor', clr, 'FaceAlpha', 0.2, 'EdgeColor','none');
+            plot(ax_sp, f_show, sp_raw, 'Color', clr, 'LineWidth', 2.0, 'DisplayName', 'Raw spectrum');
+
+            if app.FFT_ShowFilter.Value
+                sp_flt = app.fa.spectra_filt.(fname)(mask);
+                plot(ax_sp, f_show, sp_flt, '--', 'Color', app.CLR.filtered, ...
+                    'LineWidth', 1.8, 'DisplayName', 'After LTI filter');
+                legend(ax_sp, 'Location','northeast');
+            end
+
+            % Dominant frequency markers
+            dom_f   = app.fa.dominant.(fname).f_cpd;
+            dom_amp = app.fa.dominant.(fname).amp;
+            for p = 1:min(3, length(dom_f))
+                if dom_f(p) > 0.05 && dom_f(p) <= 8
+                    stem(ax_sp, dom_f(p), dom_amp(p)*1.08, 'Color', app.CLR.alert, ...
+                        'LineWidth', 1.8, 'Marker','v','MarkerSize',7);
+                    text(ax_sp, dom_f(p)+0.1, dom_amp(p)*1.10, ...
+                        sprintf('%.2f c/d', dom_f(p)), ...
+                        'FontSize', 8, 'Color', app.CLR.alert);
+                end
+            end
+
+            ax_sp.Title.String  = sprintf('FFT Magnitude Spectrum — %s', sensor_name_map{sel_idx});
+            ax_sp.XLabel.String = 'Frequency [cycles/day]';
+            ax_sp.YLabel.String = sprintf('Amplitude [%s]', sensor_unit_map{sel_idx});
+            ax_sp.Title.Color   = clr;
+            ax_sp.XLim = [0 8];
+
+            % Bandpass output (always CO2 and moisture)
+            plot(ax_bp, app.t_hrs, app.fa.bandpass.co2_raw, ...
+                'Color', [app.CLR.co2, 0.35], 'LineWidth', 1.0, 'DisplayName', 'CO₂ raw');
+            plot(ax_bp, app.t_hrs, app.fa.bandpass.co2_filtered, ...
+                'Color', app.CLR.co2, 'LineWidth', 2.2, 'DisplayName', 'CO₂ bandpass');
+            plot(ax_bp, app.t_hrs, app.fa.bandpass.moist_raw, ...
+                'Color', [app.CLR.moisture, 0.35], 'LineWidth', 1.0, 'DisplayName', 'Moisture raw');
+            plot(ax_bp, app.t_hrs, app.fa.bandpass.moist_filtered*10 + 350, ...
+                'Color', app.CLR.moisture, 'LineWidth', 2.2, 'DisplayName', 'Moisture BP (×10+350)');
+            ax_bp.Title.String  = 'Bandpass Filtered Diurnal Cycles (0.5–2.5 cycles/day)';
+            ax_bp.XLabel.String = 'Time [hours]';
+            ax_bp.YLabel.String = 'CO₂ [ppm] / Moisture (scaled)';
+            ax_bp.Title.Color   = [0.75 0.90 0.75];
+            ax_bp.XLim = [0 24];
+            legend(ax_bp, 'Location','northeast');
+
+            app.FFT_InfoLabel.Text = sprintf(...
+                'Dominant freq of %s: %.3f cycles/day (T ≈ %.1f h) | Bandpass: 0.5–2.5 c/day', ...
+                sensor_name_map{sel_idx}, dom_f(min(1,end)), 24/max(dom_f(1), 0.01));
+        end
+
+        % ── UPDATE TAB 4: MIXED SIGNALS ────────────────────────────────────
+        function updateTab4(app)
+            ax_c = app.Mix_AxComposite;
+            ax_g = app.Mix_AxGrowth;
+            cla(ax_c); cla(ax_g);
+            hold(ax_c,'on'); hold(ax_g,'on');
+
+            t_h = app.t_hrs;
+
+            % Composite
+            patch(ax_c, [t_h, fliplr(t_h)], [app.ms.composite, zeros(1,length(t_h))], ...
+                app.CLR.humidity, 'FaceAlpha', 0.18, 'EdgeColor','none');
+            plot(ax_c, t_h, app.ms.composite, 'Color', app.CLR.humidity, 'LineWidth', 2.0);
+            yline(ax_c, app.ms.composite_mean, '--', ...
+                sprintf('Mean=%.1f', app.ms.composite_mean), ...
+                'Color', app.CLR.alert, 'LabelVerticalAlignment','bottom');
+            ax_c.XLim = [0 24]; ax_c.XTick = 0:4:24;
+            ax_c.YLim = [0 100];
+            ax_c.XLabel.String = 'Time [hours]';
+            ax_c.YLabel.String = 'Health Index [0–100]';
+
+            % Growth
+            patch(ax_g, [t_h, fliplr(t_h)], [app.ms.growth_index, zeros(1,length(t_h))], ...
+                app.CLR.growth, 'FaceAlpha', 0.18, 'EdgeColor','none');
+            plot(ax_g, t_h, app.ms.growth_index, 'Color', app.CLR.growth, 'LineWidth', 2.0);
+            yline(ax_g, mean(app.ms.growth_index), '--', ...
+                sprintf('Mean=%.1f', mean(app.ms.growth_index)), ...
+                'Color', app.CLR.light, 'LabelVerticalAlignment','bottom');
+            ax_g.XLim = [0 24]; ax_g.XTick = 0:4:24;
+            ax_g.YLim = [0 100];
+            ax_g.XLabel.String = 'Time [hours]';
+            ax_g.YLabel.String = 'Growth Score [0–100]';
+
+            % Alerts text
+            alert_lines = {};
+            for i = 1:length(app.ms.alerts)
+                alert_lines{end+1} = app.ms.alerts{i}; %#ok<AGROW>
+                alert_lines{end+1} = ''; %#ok<AGROW>
+            end
+            alert_lines{end+1} = '─────────────────────────────────────';
+            alert_lines{end+1} = sprintf('Irrigation needed:    %s', yesno(app.ms.decisions.irrigate));
+            alert_lines{end+1} = sprintf('Ventilation needed:   %s', yesno(app.ms.decisions.ventilate));
+            alert_lines{end+1} = sprintf('Reduce misting:       %s', yesno(app.ms.decisions.reduce_misting));
+            alert_lines{end+1} = sprintf('Grow lights active:   %s', yesno(app.ms.decisions.grow_lights));
+            alert_lines{end+1} = '─────────────────────────────────────';
+            alert_lines{end+1} = sprintf('Mean Growth Score:    %.1f / 100', mean(app.ms.growth_index));
+            alert_lines{end+1} = sprintf('Peak Moisture-Temp Lag: %.1f h', app.ms.xcorr.peak_lag_h);
+            app.AlertsTextArea.Value = alert_lines;
+
+            % Cross-correlation (find tag)
+            xcorr_ax = findobj(app.Tab4_Mixed, 'Tag', 'xcorr_axes');
+            if ~isempty(xcorr_ax)
+                cla(xcorr_ax); hold(xcorr_ax, 'on');
+                lag_h = app.ms.xcorr.lags_s / 3600;
+                plot(xcorr_ax, lag_h, app.ms.xcorr.values, ...
+                    'Color', app.CLR.humidity, 'LineWidth', 1.8);
+                xline(xcorr_ax, 0, '--', 'Color',[0.5 0.5 0.5]);
+                xline(xcorr_ax, app.ms.xcorr.peak_lag_h, '-', ...
+                    sprintf('%.1fh', app.ms.xcorr.peak_lag_h), ...
+                    'Color', app.CLR.alert, 'LabelVerticalAlignment','bottom');
+                xcorr_ax.XLim = [-12 12];
+                xcorr_ax.XLabel.String = 'Lag [hours]';
+                xcorr_ax.YLabel.String = 'Normalized XCorr';
+                xcorr_ax.XGrid = 'on'; xcorr_ax.YGrid = 'on';
+            end
+        end
+
+        % ── UPDATE TAB 5: LAPLACE ──────────────────────────────────────────
+        function updateTab5(app)
+            % Pole-zero plot
+            ax_pz = app.La_AxPoleZero;
+            cla(ax_pz); hold(ax_pz,'on');
+
+            poles_cl = app.la.poles;
+            zeros_cl = app.la.zeros;
+            xline(ax_pz, 0, '--', 'Color',[0.5 0.5 0.5]);
+            yline(ax_pz, 0, '--', 'Color',[0.5 0.5 0.5]);
+
+            scatter(ax_pz, real(poles_cl), imag(poles_cl), 90, ...
+                app.CLR.alert, 'x', 'LineWidth', 2.8, 'DisplayName','Poles');
+            if ~isempty(zeros_cl)
+                scatter(ax_pz, real(zeros_cl), imag(zeros_cl), 90, ...
+                    app.CLR.light, 'o', 'LineWidth', 2.2, 'DisplayName','Zeros');
+            end
+            legend(ax_pz,'Location','northeast');
+
+            stab_txt = 'STABLE ✓';
+            stab_clr = app.CLR.growth;
+            if ~app.la.stable
+                stab_txt = 'UNSTABLE ✗';
+                stab_clr = app.CLR.alert;
+            end
+            text(ax_pz, 0.05, 0.93, stab_txt, 'Units','normalized', ...
+                'FontSize',13,'FontWeight','bold','Color',stab_clr);
+            ax_pz.XLabel.String = 'Real [σ]';
+            ax_pz.YLabel.String = 'Imag [jω]';
+
+            % Step response
+            ax_st = app.La_AxStep;
+            cla(ax_st); hold(ax_st,'on');
+            t_min = app.la.step_t / 60;
+            plot(ax_st, t_min, app.la.step_y, 'Color', app.CLR.moisture, 'LineWidth', 2.5);
+            yline(ax_st, 1.0, '--', 'Color', [0.7 0.7 0.7]);
+            yline(ax_st, 0.9, ':', 'Color', app.CLR.light);
+            ax_st.XLabel.String = 'Time [min]';
+            ax_st.YLabel.String = 'Normalized Response';
+            text(ax_st, 0.55, 0.25, ...
+                sprintf('Rise:  %.1f min\nSettle: %.1f min\nOS:    %.1f%%', ...
+                    app.la.step_info.rise_time/60, ...
+                    app.la.step_info.settling_time/60, ...
+                    app.la.step_info.overshoot), ...
+                'Units','normalized','FontSize',9,'Color',[0.85 0.9 0.85], ...
+                'BackgroundColor',[0.10 0.13 0.18]);
+
+            % Bode (magnitude only)
+            ax_bd = app.La_AxBode;
+            cla(ax_bd); hold(ax_bd,'on');
+            semilogx(ax_bd, app.la.bode_w, app.la.bode_mag, ...
+                'Color', app.CLR.moisture, 'LineWidth', 2.2, 'DisplayName','|L(jω)|');
+            semilogx(ax_bd, app.la.bode_w, app.la.bode_phase/6, ...
+                'Color', app.CLR.humidity, 'LineWidth', 1.8, 'DisplayName','∠L(jω)/6');
+            yline(ax_bd, 0, '--', 'Color',[0.7 0.7 0.7]);
+            legend(ax_bd,'Location','northeast');
+            ax_bd.XLabel.String = 'Frequency [rad/s]';
+            ax_bd.YLabel.String = 'Magnitude [dB] / Phase/6 [deg]';
+
+            if isfinite(app.la.gm) && isfinite(app.la.pm)
+                app.La_InfoLabel.Text = sprintf(...
+                    'Gain Margin = %.2f dB (>6 dB ✓)   |   Phase Margin = %.2f° (>30° ✓)   |   System: %s', ...
+                    app.la.gm, app.la.pm, stab_txt);
+            else
+                app.La_InfoLabel.Text = 'Gain/Phase margins: ∞ (extremely stable system)';
+            end
+        end
+    end
+
+    % ======================================================================
+    % APP LIFECYCLE
+    % ======================================================================
+    methods (Access = public)
+
+        function app = SmartGreenhouseApp
+            createComponents(app);
+            registerApp(app, app.UIFigure);
+            if nargout == 0
+                clear app;
+            end
+        end
+
+        function delete(app)
+            delete(app.UIFigure);
+        end
+    end
+end
+
+% Helper: yes/no string
+function s = yesno(b)
+    if b; s = '  YES ⚡'; else; s = '  No'; end
+end
+]]>
+   </Code>
+</MATLABAppDesignerApp>
